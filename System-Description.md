@@ -80,9 +80,84 @@ The Kernel Task (in Kernel/Tasks/KernelTask.cs) is long and complex. In an ideal
 
 It is advised that anyone viewing the FlingOS code uses the regions provided to collapse long, useless section of code. It makes it much easier to read/understand.
 
+The Kernel Task (henceforth meaning the `Main` method) first outputs helpful debug messages to the `BasicConsole` (which outputs to COM1). It then sets up FIFO queues for deferred system calls. Since memory cannot be allocated during an interrupt handler (a.k.a. a 'critical' interrupt handler, as opposed to a 'deferred' interrupt handler) the queues are set up as a pair. 
+
+One of the queues (the `Unqueued` queue) holds blank, pre-allocated `DeferredSyscallInfo` objects. When a deferred system call interrupt occurs, the critical system call handler is called. This dequeues a blank `DeferredSyscallInfo` object from the `DeferredSyscallsInfo_Unqueued` queue, fills it in with the relevant information and pushes it onto the `DeferredSyscallsInfo_Queued` queue. The `DeferredSyscallsThread` (explained later) pops from the `DeferredSyscallsInfo_Queued` queue, processes the deferred system call, wipes the object and then puts it back on the `DeferredSyscallsInfo_Unqueued` queue. At the time of writing, this means the system can cope with a maximum of 256 deferred system calls at any one time. This may be a source of system failure when high system call throughput is required.
+
+After initialising the deferred system call queues, the kernel task initialises the Interrupt Service Routine (ISR) handlers that it wants to handle (ISR#48 is the system call interrupt). By default, system calls do not cause a context switch when the interrupt occurs.
+
+Next, the kernel task registers as the handler for particular system calls. The kernel task registers itself as the main handler for the majority of available system calls.
+
+Lastly, the kernel task forces a GC cleanup, as it is a good moment to clean up objects left over from the early parts of initialisation. Up to this stage, a GC thread has not been running, so no GC cleanup has occurred. As such, the fixed heap is close to being fully allocated. The kernel's initial fixed heap has been carefully sized as a result of experiment to make sure all early stage initialisation objects can be allocated. The final stage of kernel task initialisation is to start the GC thread for the kernel. After this point, kernel memory is being cleaned up as expected.
+
 
 ## Driver and Service Initialisation
 
+This stage involves starting various drivers and services. Most of these run as separate processes. These drivers and services are started in a carefully chosen order, in order to ensure the system comes up cleanly and no driver or service tries to access another driver or service that hasn't yet been started.
+
+The first service that is started is a new thread within the Kernel Task. This thread is the `DeferredSyscallsThread`. Since memory cannot be allocated during an interrupt handler, some system calls have to be deferred to a later time when they can be handled by the Deferred System Calls thread. This is what the Deferred Syscalls Info queues are used for. 
+
+For example, a Create Process system call would trigger the system call interrupt (ISR#48). The Create Process system call requires memory allocation, so the caller thread is put to sleep and the information about the system call is placed on the `DeferredSyscallsInfo_Queued` queue. Later, the Deferred Syscalls thread dequeues the information object, processes the deferred system call and then wakes the original caller thread (which was slept while the deferred syscall was waiting). A large number of the available system calls are deferred. Deferred system calls are seamless/invisible to the calling thread, aside from the additional latency.
+
+The Deferred Syscalls thread is integral to the whole system. Without it, the system cannot operate. As such, it is the most important part of the Kernel Task and has to remain very stable and capable of coping with errors and unexpected events. Debugging deferred system calls can be tricky, more so than standard concurrent debugging problems, because of how critical its operation is. Suspending the deferred syscalls thread in the debugger can lead to total system lockup.
+
+The next service started is the Idle Process. This process is of vital importance. The scheduler assumes that there will always be at least one valid, running (not suspended, waiting or terminated) process with at least one running thread. This is a necessary assumption. In order to ensure this is always the case, the Idle Process is created. It contains a simple infinite loop that outputs alternately the numbers 1 and 2 to the top-right corner of the screen. A more advanced system would not output anything. 
+
+The Idle Process is 'zero timed'. This means that it has the lowest priority. It only executes when no other process/thread of the system requires processing time. A useful effect of this is that a user can identify when the system is idle based on whether the 1/2 are flickering in the top-right corner of the screen. If it is flickering, the system is idle. If it is not flickering, the system is busy i.e. another process/thread is demanding execution time. This is helpful in identifying when the system has reached a fully loaded / stable state and/or when the system has crashed. If the system appears idle (no I/O to devices or serial port or screen) but the 1/2 isn't flickering, then the system has crashed/hung somewhere. It is best to check COM1 for outputted errors or to determine where in the system an infinite loop (or similar) may be occurring.
+
+Next, the VGA driver is initialised. This does not run as a separate thread. For now, the Kernel Task and the Window Manager Task share responsibility for managing the VGA configuration. In future, the Window Manager service (or a graohics driver) will claim the VGA device (via the relevant system calls) and then handle VGA I/O and config.
+
+Next, the Device Manager is initialised. The Device Manager is a service managed by the Kernel Task. At the time of writing, it does not require its own thread. Instead, calls to the Device Manager are made through system calls which triggers processing.
+
+At this stage, the `BasicConsole`'s Primary Output is disabled. The Primary Output of the `BasicConsole` is the screen. The Secondary Output is COM1. The secondary output (COM1) remains enabled, so anything printed through the Basic Console is printed out to the COM1 serial port. It is recommended that a VM is configured with COM1 outputting to a file, which allows it to act as a log for use in runtime and after-the-fact debugging. It is also the best source of information about what the system is doing and what order things happen in.
+
+Note: Many files in FlingOS have `#define`s at the top with the word 'TRACE' in them. Enable these definitions (usually be removing the corresponding `#undef`) to switch on (often lots) of output to `BasicConsole` (i.e. COM1) about what the code in that file is doing. Remember to recompile after changing a `#define`. Be aware that lots of debug output like this can severely slow down the system. For example, turning on the output of the scheduler makes the system so slow that it never completes early stage initialisation. But, for example, turning on the `PipeManager` trace output can be very helpful for debugging Inter-Process Communication (IPC) issues.
+
+Next, the Window Manager service is started. This handles displaying stuff to the screen and handling/routing keyboard input to the current application/driver/service (any process can open a 'window'). Use Alt+Tab to switch between windows. At the time of writing, the first window is always blank, the second window is the Kernel Task and the remaining 7 windows (once fully loaded state is reached) are a variety of tasks (described below) that do not accept input.
+
+Once the Window Manager has been started, the Kernel Task creates a File Manager Thread. This is deliberately started ahead of the File System Driver so that it can pick up on any and all notifications that the File Systems Driver may produce. The File Systems driver is then started. 
+
+Lastly, the Device Info service and the System Status application are started.
+
+Note that for each driver/service process started above, the Kernel Task waits for that process to report that it is ready (via a global, system-wide semaphore) before moving on to starting the next driver/service. This ensures everything starts up in order, cleanly.
+
 ## Device Detection and Initialisation
 
+At this point the system is running in a fully multi-tasking state. As such, the sections below describe things that are happening in many different processes/threads. As a reader you may need to think carefully (in combination with the information about driver/service initialisation above) to work out exactly which thread is doing what. Also, because most of this deals with devices and file systems, there is a lot of inter-dependency and thus inter-process communication (IPC) to deal with. 
+
+### Inter-Process Communication
+
+This is a short description of what FlingOS does for IPC. It is not like most other systems in the world and it's not the most efficient mechanism. It is fairly clear-cut though and makes everything stable and clear.
+
+FlingOS has two forms of IPC: Message Passing and Pipes. Pipes are not like Unix or Windows pipes. Pipes do not use 'files'. 
+
+#### Message Passing
+
+Message Passing is fairly straightforward - the receiver must have registered for the Message Receive system call and then any process can try to send it a message. The receiver is told which process sent the message. Messages can be up to 8 bytes (two lots of 4 bytes). The receiver is not required to provide a response. Message passing in FlingOS is a "fire and forget" mechanism as far as the sender is concerned. The receiver is interrupted in order to receive the message i.e. message passing is not deferred.
+
+#### Pipes
+
+Pipes are a bit more complicated but can be shortly summarised. FlingOS Pipes are uni-directional, blocking or non-blocking, in-order, guaranteed-delivery, buffered, untagged pipes. Each pipe consists of an inpoint and an outpoint. An outpoint is made available by a process and then any other process can attempt to connect an inpoint to it. At the time of writing, 'close' system calls had not been planned or implemented. (FlingOS generally doesn't support shutdown/cleanup of allocated resources yet). An outpoint can accept a fixed number or an unlimited number of connections. Connections (from 'inpoints') must be for the same class and subclass as the inpoint. 
+
+It is important to note that "inpoints connect to outpoints" and not the other way round. The ensures that processes always choose where to receive data from which ensures a level of inter-process trust is maintained within the system design. 
+
+There can only be one outpoint of a given class and subclass per process (but it can accept more than one pipe connection). Each pipe is identified by a unique number which is given to both the sender and receiver processes. It is possible for a process to wait for a connection to be made to one of its outpoints.
+
+Extensive use is made of pipes to pass data between processes. Pipes are very effective for large blocks of data which can be buffered. Pipes are not the best mechanism for small chunks of data (though at the time of writing, the Window Manager makes effective use of them for outputting keyboard keys to processes.
+
+
+### ATA devices
+
+### PCI devices
+
+### USB devices
+
+### Other Devices
+
 ## Stable State / Normal Operation
+
+### Windows
+
+### Shells
+
+### File Systems
