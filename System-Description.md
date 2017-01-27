@@ -2,6 +2,8 @@
 
 FlingOS is a fairly fully featured OS and as such, it's rather complex. This document aims to explain how the OS works in sufficient depth that the code makes sense and you can start to work on the system.
 
+*Please note: This article assumes you are already familiar with how operating systems work in general and terminology surrounding x86 operating systems. This is the place to start if you want to understand FlingOS in detail, but not if you want to understand OS development or creating your own OS.* ***For creating your own OS, please see the [Getting Started](http://www.flingos.co.uk/docs/reference/Getting-Started/) and the FlingOS video series instead.***
+
 ## System Overview
 
 FlingOS is a largely automatic system. At the time of writing, this means that user input (at runtime) is limited. There is a complete Window Manager system and user input system, but all the commands are currently broken. They were created when FlingOS was a single tasking system. The final stages of the transformation to a multi-tasking OS are in progress and by the end, the commands will be implemented again. 
