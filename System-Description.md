@@ -76,6 +76,9 @@ At this point, the kernel single-task enters an infinite loop thus waiting for t
 
 ## Kernel Task Initialisation
 
+The Kernel Task (in Kernel/Tasks/KernelTask.cs) is long and complex. In an ideal world it would be split into multiple files but at the time of writing, that hasn't happened yet. Kernel Task Initialisation happens in the early stages of the `KernelTask.Main` method.
+
+It is advised that anyone viewing the FlingOS code uses the regions provided to collapse long, useless section of code. It makes it much easier to read/understand.
 
 
 ## Driver and Service Initialisation
