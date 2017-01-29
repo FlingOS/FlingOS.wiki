@@ -150,11 +150,50 @@ Extensive use is made of pipes to pass data between processes. Pipes are very ef
 
 ### ATA devices
 
+See `Kernel.Tasks.Driver.ATADriverTask` for the `Main` method of the process which handles ATA devices. The ATA Driver is started by the `DeviceShell` which executes from the `DeviceInfoTask`. 
+
+The ATA Driver creates a 'virtual console' which is a connection to the Window Manager. The Window Manager allocates a new console for the task, which can be accessed by Alt+Tab.
+
+The ATA Driver calls the `ATAManager.Init()` function which  searches for PATA and PATAPI devices only (at the time of writing, SATA is detected but not supported). Master and Slave drives on both Primary and Secondary channels are supported. Each detected disk is registered with the Device Manager (via system call) and (in the same system call) marked as 'claimed' by the ATA Driver (see `PATA` constrcutor for where devices are initialised as 'claimed').
+
+A process claims a device, which gives it exclusive access to and control of the device. The Device Manager maintains a list of all devices and which processes have claimed them. At the time of writing, claims to devices were not enforced by the system, meaning rogue access is possible.
+
+Storage Controllers are global to a particular process. A new one is initialised for each process by that process if it requires it. Storage Controllers manage access to disk devices (using pipes). A storage controller is accessed by a File System Manager to gain access to data on the disk. Storage Controllers do not handle partitions, etc. - they are handled at the File System Manager level.
+
+The ATA Driver initialises the Storage Controller (if it finds a disk) and adds each detected ATA disk device to the Storage Controller.
+
+File Systems are discussed in more detail later in this document.
+
 ### PCI devices
+
+See `Kernel.Tasks.Driver.PCIDriverTask` for the `Main` method of the process which handles PCI devices. The PCI Driver is started by the `DeviceShell` which executes from the `DeviceInfoTask`. 
+
+The PCI Driver creates a 'virtual console' which is a connection to the Window Manager. The Window Manager allocates a new console for the task, which can be accessed by Alt+Tab.
+
+The PCI Driver calls the `PCIManager.Init` which sets up the various IO ports required by the PCI Driver. It then calls `PCIManager.EnumerateDevices` which enumerates all the devices on the PCI bus, including any bridged devices. All detected devices are registered with the Device Manager - they are not claimed by the PCI Driver. Full device info for each PCI device is gathered at the point of detection.
+
 
 ### USB devices
 
+See `Kernel.Tasks.Driver.USBDriverTask` for the `Main` method of the process which handles USB devices. The USB Driver is started by the `DeviceShell` which executes from the `DeviceInfoTask`. 
+
+The USB Driver creates a 'virtual console' which is a connection to the Window Manager. The Window Manager allocates a new console for the task, which can be accessed by Alt+Tab.
+
+The USB Driver calls the `PCIManager.Init` which sets up the various IO ports required by the USB Driver. At the time of writing, these ports are the same as the PCI Driver ports, which potentially causes access conflicts. The USB Driver then calls `USBManager.Init` which initialises fields used by the USB Manager. 
+
+It then starts an 'Update' thread which loops periodically, checking for new devices on the USB bus. This is the easiest but not the most efficient way of checking for USB devices. A better implementation would utilise USB interrupts to detect when devices are attached/removed from the system (though support for this is available).
+
+The USB Driver then calls `USBManager.InitHCIs` which enumerates all the USB Host Controller Interface devices on the PCI bus, using the Device Manager system calls to obtain a list of detected USB devices. This is done by claiming each PCI device in turn, checking to see if it is a USB HCI device, then either keeping the claim or releasing it if the device is not a USB HCI device.
+
+New HCI device instances are then initialised for each accepted PCI device. These are registered with the Device Manaher and claimed by the USB Driver. Each HCI device is 'started' and then USB devices attached to that HCI are detected.
+
+There is not enough space in this article to go into the rest of the details of operation of USB. 
+
+Each USB Device that is detected is registered with the Device Manager and claimed by the USB Driver. In future, this will change as each USB Device will require a separate driver, but at the time of writing the USB Driver does not support requests from other processes. The USB Driver is capable of managing generic Mass Storage Devices (MSDs) which it adds to its own Storage Controller. This makes USB Sticks (USB MSDs) available to any File System Manager.
+
 ### Other Devices
+
+
 
 ## Stable State / Normal Operation
 
