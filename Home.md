@@ -40,4 +40,5 @@ Gradually, technical information about FlingOS will shift to this wiki. The main
 * [[System Description|System Description]] - Start here for full information about how FlingOS works (including boot, initialisation, drivers, apps, etc.)
 * [[I/O Ports|IO Ports]]
 * [[PCI Devices|PCI Devices]]
+* [[File Systems|File Systems]]
 * [[Debugger|Debugger]]
