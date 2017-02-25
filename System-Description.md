@@ -172,6 +172,7 @@ The PCI Driver creates a 'virtual console' which is a connection to the Window M
 
 The PCI Driver calls the `PCIManager.Init` which sets up the various IO ports required by the PCI Driver. It then calls `PCIManager.EnumerateDevices` which enumerates all the devices on the PCI bus, including any bridged devices. All detected devices are registered with the Device Manager - they are not claimed by the PCI Driver. Full device info for each PCI device is gathered at the point of detection.
 
+See [[PCI Devices|PCI Devices]] for how to access PCI Devices.
 
 ### USB devices
 
@@ -179,13 +180,13 @@ See `Kernel.Tasks.Driver.USBDriverTask` for the `Main` method of the process whi
 
 The USB Driver creates a 'virtual console' which is a connection to the Window Manager. The Window Manager allocates a new console for the task, which can be accessed by Alt+Tab.
 
-The USB Driver calls the `PCIManager.Init` which sets up the various IO ports required by the USB Driver. At the time of writing, these ports are the same as the PCI Driver ports, which potentially causes access conflicts. The USB Driver then calls `USBManager.Init` which initialises fields used by the USB Manager. 
+2017-02-25: The USB Driver no longer calls the `PCIManager.Init` - it now uses `PCIVirtualDevice`s properly to access the PCI ports through the PCI Driver Task.
 
 It then starts an 'Update' thread which loops periodically, checking for new devices on the USB bus. This is the easiest but not the most efficient way of checking for USB devices. A better implementation would utilise USB interrupts to detect when devices are attached/removed from the system (though support for this is available).
 
 The USB Driver then calls `USBManager.InitHCIs` which enumerates all the USB Host Controller Interface devices on the PCI bus, using the Device Manager system calls to obtain a list of detected USB devices. This is done by claiming each PCI device in turn, checking to see if it is a USB HCI device, then either keeping the claim or releasing it if the device is not a USB HCI device.
 
-New HCI device instances are then initialised for each accepted PCI device. These are registered with the Device Manaher and claimed by the USB Driver. Each HCI device is 'started' and then USB devices attached to that HCI are detected.
+New HCI device instances are then initialised for each accepted PCI device. These are registered with the Device Manager and claimed by the USB Driver. Each HCI device is 'started' and then USB devices attached to that HCI are detected.
 
 There is not enough space in this article to go into the rest of the details of operation of USB. 
 
@@ -193,6 +194,7 @@ Each USB Device that is detected is registered with the Device Manager and claim
 
 ### Other Devices
 
+See [[I/O Ports|IO Ports]] for more information on how I/O Ports are managed and how you can access them.
 
 
 ## Stable State / Normal Operation
