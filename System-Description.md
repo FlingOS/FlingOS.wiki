@@ -204,3 +204,5 @@ See [[I/O Ports|IO Ports]] for more information on how I/O Ports are managed and
 ### Shells
 
 ### File Systems
+
+See [[File Systems|File Systems]] for information about how file systems work internally and how to access them.
