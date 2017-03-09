@@ -11,6 +11,9 @@ class DriverTask
 {
     public static void Main()
     {
+
+...
+
         BasicConsole.WriteLine("Driver > Registering periodic timer event...");
         int EventId;
         // 500000000ns = 0.5s
@@ -18,9 +21,10 @@ class DriverTask
         {
             BasicConsole.WriteLine("Driver > Failed to register timer event!");
         }
-    }
 
 ...
+
+    }
 
     private static void TimerEventHandler(IObject state)
     {
